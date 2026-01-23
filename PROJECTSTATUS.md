@@ -182,7 +182,7 @@ Backups created during migration canonicalization:
 - Docling pulls large dependencies and downloads models on first run.
 - Export webhook must be reachable from the worker container.
 - R2 can return `RequestTimeTooSkewed` if system time is off; keep host time in sync.
- - OCR brace escaping added to prevent prompt format crashes on `{}` in text.
+- OCR brace escaping added to prevent prompt format crashes on `{}` in text.
 
 ---
 

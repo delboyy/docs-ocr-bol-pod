@@ -1,6 +1,7 @@
 import uuid
+from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_db, get_company_id
@@ -11,7 +12,7 @@ router = APIRouter(prefix="/exports", tags=["exports"])
 
 @router.get("/{export_run_id}")
 async def get_export_run(
-    export_run_id: str,
+    export_run_id: UUID = Path(...),
     company_id: str = Depends(get_company_id),
     db: Session = Depends(get_db),
 ):
@@ -19,7 +20,7 @@ async def get_export_run(
         db.query(ExportRun)
         .join(ExportDestination, ExportRun.destination_id == ExportDestination.id)
         .filter(
-            ExportRun.id == uuid.UUID(export_run_id),
+            ExportRun.id == export_run_id,
             ExportDestination.company_id == uuid.UUID(company_id),
         )
         .first()

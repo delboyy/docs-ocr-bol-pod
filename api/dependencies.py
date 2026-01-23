@@ -32,5 +32,5 @@ async def get_company_id(x_company_id: Optional[str] = Header(None)) -> str:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="X-Company-Id must be a valid UUID",
-        )
+        ) from None
     return x_company_id

@@ -28,7 +28,7 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 @router.post("/upload", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)
 async def upload_document(
     file: UploadFile = File(...),
-    source_query: Optional[str] = Query(None, pattern="web|email|whatsapp"),
+    source_query: Optional[str] = Query(None, pattern="^(web|email|whatsapp)$"),
     source_form: Optional[str] = Form(None),
     company_id: str = Depends(get_company_id),
     db: Session = Depends(get_db),
