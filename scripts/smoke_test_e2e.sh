@@ -56,6 +56,18 @@ echo "S3_REGION=${S3_REGION:-auto}"
 echo "S3_FORCE_PATH_STYLE=${S3_FORCE_PATH_STYLE:-true}"
 echo "S3_ACCESS_KEY_ID=$(mask_secret "${S3_ACCESS_KEY_ID:-}")"
 echo "S3_SECRET_ACCESS_KEY=$(mask_secret "${S3_SECRET_ACCESS_KEY:-}")"
+if [[ -n "${GOOGLE_SERVICE_ACCOUNT_JSON:-}" ]]; then
+  echo "GOOGLE_SERVICE_ACCOUNT_JSON=present"
+else
+  echo "GOOGLE_SERVICE_ACCOUNT_JSON="
+fi
+if [[ -n "${GOOGLE_SERVICE_ACCOUNT_B64:-}" ]]; then
+  echo "GOOGLE_SERVICE_ACCOUNT_B64=present"
+else
+  echo "GOOGLE_SERVICE_ACCOUNT_B64="
+fi
+echo "GOOGLE_SHEETS_SPREADSHEET_ID=${GOOGLE_SHEETS_SPREADSHEET_ID:-}"
+echo "GOOGLE_SHEETS_SHEET_NAME=${GOOGLE_SHEETS_SHEET_NAME:-Sheet1}"
 echo "------------------------"
 
 S3_REQUIRED=(S3_ENDPOINT_URL S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY)
@@ -76,6 +88,13 @@ fi
 
 export S3_REGION="${S3_REGION:-auto}"
 export S3_FORCE_PATH_STYLE="${S3_FORCE_PATH_STYLE:-true}"
+
+GSHEET_ENABLED=0
+if [[ -n "${GOOGLE_SHEETS_SPREADSHEET_ID:-}" ]]; then
+  if [[ -n "${GOOGLE_SERVICE_ACCOUNT_JSON:-}" || -n "${GOOGLE_SERVICE_ACCOUNT_B64:-}" ]]; then
+    GSHEET_ENABLED=1
+  fi
+fi
 
 WEBHOOK_PORT="${WEBHOOK_PORT:-9001}"
 WEBHOOK_LOG="${WEBHOOK_LOG:-/tmp/webhook_smoke.log}"
@@ -167,7 +186,31 @@ print(uuid.uuid4())
 PY
 )
 
-docker compose exec -T postgres psql -U postgres -d receipt_autopilot <<SQL
+if [[ "$GSHEET_ENABLED" == "1" ]]; then
+  SHEET_NAME="${GOOGLE_SHEETS_SHEET_NAME:-Sheet1}"
+  docker compose exec -T postgres psql -U postgres -d receipt_autopilot <<SQL
+insert into companies (id, name, created_at)
+values ('$COMPANY_ID', 'Smoke Test Co', now());
+
+insert into export_destinations (id, company_id, type, enabled, auto_export, config_json, template_id, created_at)
+values (
+  '$DEST_ID',
+  '$COMPANY_ID',
+  'google_sheets',
+  true,
+  true,
+  '{
+     "spreadsheet_id": "${GOOGLE_SHEETS_SPREADSHEET_ID}",
+     "sheet_name": "${SHEET_NAME}",
+     "create_header_if_missing": true,
+     "columns": ["doc_id","vendor_name","invoice_number","date","subtotal","vat_amount","total","currency","doc_type","source"]
+   }',
+  null,
+  now()
+);
+SQL
+else
+  docker compose exec -T postgres psql -U postgres -d receipt_autopilot <<SQL
 insert into companies (id, name, created_at)
 values ('$COMPANY_ID', 'Smoke Test Co', now());
 
@@ -181,17 +224,19 @@ values (
   now()
 );
 
-insert into export_destinations (id, company_id, type, enabled, config_json, template_id, created_at)
+insert into export_destinations (id, company_id, type, enabled, auto_export, config_json, template_id, created_at)
 values (
   '$DEST_ID',
   '$COMPANY_ID',
   'webhook',
   true,
+  false,
   '{"url": "$WEBHOOK_URL"}',
   '$TEMPLATE_ID',
   now()
 );
 SQL
+fi
 
 TMP_UPLOAD=$(mktemp /tmp/receipt_smoke_XXXXXX.png)
 cp tests/fixtures/sample_receipt_simple.png "$TMP_UPLOAD"
@@ -265,25 +310,27 @@ if [[ "$status" != "processed" && "$status" != "needs_review" && "$status" != "d
 fi
 
 export_status=""
-if [[ "$status" == "processed" || "$status" == "needs_review" ]]; then
+if [[ "$status" == "processed" ]]; then
   export_status=$(docker compose exec -T postgres psql -U postgres -d receipt_autopilot -t -A \
     -c "select status from export_runs where document_id='$DOC_ID' order by created_at desc limit 1")
   export_status=$(echo "$export_status" | tr -d '[:space:]')
 fi
 
 if [[ -z "$export_status" ]]; then
-  for i in {1..30}; do
-    export_status=$(docker compose exec -T postgres psql -U postgres -d receipt_autopilot -t -A \
-      -c "select status from export_runs where document_id='$DOC_ID' order by created_at desc limit 1")
-    export_status=$(echo "$export_status" | tr -d '[:space:]')
-    if [[ -n "$export_status" ]]; then
-      break
-    fi
-    sleep 2
-  done
+  if [[ "$status" == "processed" ]]; then
+    for i in {1..30}; do
+      export_status=$(docker compose exec -T postgres psql -U postgres -d receipt_autopilot -t -A \
+        -c "select status from export_runs where document_id='$DOC_ID' order by created_at desc limit 1")
+      export_status=$(echo "$export_status" | tr -d '[:space:]')
+      if [[ -n "$export_status" ]]; then
+        break
+      fi
+      sleep 2
+    done
+  fi
 fi
 
-if [[ "$status" == "processed" || "$status" == "needs_review" ]]; then
+if [[ "$status" == "processed" ]]; then
   if [[ "$export_status" != "success" && "$export_status" != "skipped" ]]; then
     echo "Export run not successful: $export_status"
     exit 1
@@ -294,6 +341,19 @@ elif [[ "$status" == "failed" ]]; then
   echo "Document failed; check worker logs for error."
   docker compose logs --tail=200 worker
   exit 1
+fi
+
+if [[ "$status" == "processed" && "$GSHEET_ENABLED" == "1" ]]; then
+  result_json=$(docker compose exec -T postgres psql -U postgres -d receipt_autopilot -t -A \
+    -c "select coalesce(result_json::text, '{}') from export_runs r join export_destinations d on r.destination_id=d.id where r.document_id='$DOC_ID' and d.type='google_sheets' order by r.created_at desc limit 1")
+  python - <<PY
+import json
+payload = '''$result_json'''
+data = json.loads(payload) if payload.strip() else {}
+if not data.get("updatedRange"):
+    raise SystemExit("Google Sheets export missing updatedRange (row not appended?)")
+print("Google Sheets export result:", data)
+PY
 fi
 
 meta_json=$(docker compose exec -T postgres psql -U postgres -d receipt_autopilot -t -A \

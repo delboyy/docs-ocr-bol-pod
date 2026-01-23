@@ -1,6 +1,6 @@
 # Project Status: Receipt Autopilot (UAE)
 
-**Last Updated:** 2026-01-23 (Docling-first pipeline + R2 storage + export framework + MVP UI + validation fixes)
+**Last Updated:** 2026-01-23 (Docling-first pipeline + R2 storage + export framework + MVP UI + Google Sheets auto-export)
 
 This document is the single source of truth for current behavior, how the system works, and how to run it. Keep it updated as changes land.
 
@@ -33,8 +33,14 @@ This document is the single source of truth for current behavior, how the system
 ### Export Framework ✅
 - DB tables: `export_destinations`, `export_templates`, `export_runs`.
 - Mapping engine supports dot-path mapping + transforms: `default`, `round`, `date_format`.
-- Webhook exporter with retries; Google Sheets is stubbed.
-- Export runs are idempotent by payload hash.
+- Webhook exporter with retries; Google Sheets exporter (Service Account).
+- Export runs are idempotent by payload hash and de-duplicated per (doc, destination).
+
+### Google Sheets Auto-Export ✅
+- Google Sheets exporter implemented (Service Account auth).
+- Destination config stored in `export_destinations.config_json`.
+- Auto-export triggers after document status = `processed` when `auto_export=true`.
+- Export runs store `result_json` (updatedRange/row info).
 
 ### Observability ✅
 - Structured `S3_EVENT` logs for GET/PUT/HEAD + stage cache hit/miss.
@@ -45,6 +51,7 @@ This document is the single source of truth for current behavior, how the system
 ### MVP UI ✅
 - Single-page HTML UI served at `/` by the API container.
 - Upload → poll status → download artifacts → trigger export flow supported.
+- Google Sheets setup section (spreadsheet ID, sheet name, auto-export toggle).
 
 ---
 
@@ -90,6 +97,7 @@ This document is the single source of truth for current behavior, how the system
 
 ### Utilities
 - `GET /api/v1/companies/default` (dev helper)
+- `POST /api/v1/companies/default/destination/google_sheets` (set default Sheets destination)
 
 ---
 
@@ -109,6 +117,9 @@ Optional dev-only:
 
 Docling tuning:
 - `DOCLING_PDF_OCR=true|false` (default `true`)
+
+Google Sheets:
+- `GOOGLE_SERVICE_ACCOUNT_JSON` (raw JSON) or `GOOGLE_SERVICE_ACCOUNT_B64` (base64)
 
 ---
 
@@ -138,7 +149,7 @@ python scripts/parse_s3_events.py
 ## Database & Migrations
 
 - Canonical migrations live in `alembic/versions`.
-- Current head: `004_add_document_meta`.
+- Current head: `005_add_export_auto_and_result_json`.
 - Apply with:
 ```
 docker compose exec -T api alembic upgrade head
@@ -170,7 +181,7 @@ Backups created during migration canonicalization:
 
 ### Latest Validation (2026-01-23)
 - `docker compose up -d --build`
-- `docker compose exec -T api alembic heads` → `004_add_document_meta`
+- `docker compose exec -T api alembic heads` → `005_add_export_auto_and_result_json`
 - `docker compose exec -T api alembic upgrade head`
 - `SMOKE_SKIP_BUILD=1 ./scripts/smoke_test_e2e.sh` → processed + export success
 - `python scripts/parse_s3_events.py` → SOURCE_GET=1, PUT=5 for latest doc_id
@@ -203,6 +214,7 @@ Backups created during migration canonicalization:
 - [x] psycopg v3 only; SQLAlchemy URL uses `postgresql+psycopg://`.
 - [x] R2 is default storage backend; local dev optional.
 - [x] Export framework + webhook exporter + idempotent export runs.
+- [x] Google Sheets exporter + auto-export support.
 - [x] Observability for S3 ops and per-doc counters.
 - [x] MVP UI at `/` with upload + download + export.
 
@@ -210,6 +222,5 @@ Backups created during migration canonicalization:
 
 ## Next Steps (Optional)
 
-- Implement Google Sheets exporter.
 - Add R2 lifecycle rules for intermediate artifacts.
 - Add UI polish (progress, inline error details).

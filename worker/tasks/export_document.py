@@ -11,7 +11,13 @@ from celery import shared_task
 from db.engine import SessionLocal
 from db.models import Document, ExtractionResult, ExportDestination, ExportRun, ExportTemplate
 from storage import get_storage_client, storage_context
-from worker.exports import apply_mapping, send_webhook, WebhookExportError
+from worker.exports import (
+    apply_mapping,
+    send_webhook,
+    WebhookExportError,
+    send_google_sheets,
+    GoogleSheetsExportError,
+)
 from sqlalchemy.orm.attributes import flag_modified
 
 logger = logging.getLogger(__name__)
@@ -82,6 +88,13 @@ def export_document(self, doc_id: str, force: bool = False, run_ids: list | None
                     if run_id and dest_id:
                         run_lookup[uuid_module.UUID(dest_id)] = uuid_module.UUID(run_id)
 
+            if run_lookup:
+                destinations = [dest for dest in destinations if dest.id in run_lookup]
+                if not destinations:
+                    _update_export_timing(session, extraction, start_time)
+                    session.commit()
+                    return {"doc_id": doc_id, "status": "no_matching_destinations"}
+
             for destination in destinations:
                 template = None
                 if destination.template_id:
@@ -91,38 +104,31 @@ def export_document(self, doc_id: str, force: bool = False, run_ids: list | None
                 payload = apply_mapping(extraction.extracted_json, mapping_json) if mapping_json else extraction.extracted_json
                 payload_hash = _payload_hash(payload)
 
-                existing_success = session.query(ExportRun).filter(
-                    ExportRun.document_id == document.id,
-                    ExportRun.destination_id == destination.id,
-                    ExportRun.payload_hash == payload_hash,
-                    ExportRun.status == "success",
-                ).first()
+                existing_run = (
+                    session.query(ExportRun)
+                    .filter(
+                        ExportRun.document_id == document.id,
+                        ExportRun.destination_id == destination.id,
+                    )
+                    .order_by(ExportRun.created_at.desc())
+                    .first()
+                )
 
                 run = None
                 run_id = run_lookup.get(destination.id)
                 if run_id:
                     run = session.query(ExportRun).filter(ExportRun.id == run_id).first()
+                elif existing_run:
+                    run = existing_run
 
-                if existing_success and not force:
-                    if not run:
-                        run = ExportRun(
-                            document_id=document.id,
-                            destination_id=destination.id,
-                            status="skipped",
-                            attempts=0,
-                            last_error=None,
-                            payload_hash=payload_hash,
-                            payload_s3_key=existing_success.payload_s3_key,
-                            created_at=datetime.now(timezone.utc),
-                        )
-                        session.add(run)
-                    else:
-                        run.status = "skipped"
-                        run.attempts = 0
-                        run.last_error = None
-                        run.payload_hash = payload_hash
-                        run.payload_s3_key = existing_success.payload_s3_key
-                    results.append({"destination_id": str(destination.id), "status": "skipped"})
+                if run and run.status == "success" and not force:
+                    results.append(
+                        {
+                            "destination_id": str(destination.id),
+                            "status": "skipped",
+                            "export_run_id": str(run.id),
+                        }
+                    )
                     continue
 
                 payload_key = (
@@ -137,16 +143,19 @@ def export_document(self, doc_id: str, force: bool = False, run_ids: list | None
                 attempts = 0
                 last_error = None
                 status = "success"
+                result_json = None
 
                 try:
                     if destination.type == "webhook":
                         response = send_webhook(payload, destination.config_json)
                         attempts = response.get("attempts", 1)
                     elif destination.type == "google_sheets":
-                        raise NotImplementedError("google_sheets exporter not implemented")
+                        response = send_google_sheets(payload, destination.config_json)
+                        attempts = 1
+                        result_json = response
                     else:
                         raise ValueError(f"Unsupported export destination type: {destination.type}")
-                except (WebhookExportError, Exception) as exc:
+                except (WebhookExportError, GoogleSheetsExportError, Exception) as exc:
                     status = "failed"
                     last_error = str(exc)
                     if attempts == 0:
@@ -162,6 +171,7 @@ def export_document(self, doc_id: str, force: bool = False, run_ids: list | None
                         last_error=last_error,
                         payload_hash=payload_hash,
                         payload_s3_key=payload_key,
+                        result_json=result_json,
                         created_at=datetime.now(timezone.utc),
                     )
                     session.add(run)
@@ -171,7 +181,14 @@ def export_document(self, doc_id: str, force: bool = False, run_ids: list | None
                     run.last_error = last_error
                     run.payload_hash = payload_hash
                     run.payload_s3_key = payload_key
-                results.append({"destination_id": str(destination.id), "status": status})
+                    run.result_json = result_json
+                results.append(
+                    {
+                        "destination_id": str(destination.id),
+                        "status": status,
+                        "export_run_id": str(run.id),
+                    }
+                )
         finally:
             try:
                 storage_ctx.__exit__(None, None, None)

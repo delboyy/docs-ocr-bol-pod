@@ -9,6 +9,9 @@ requests==2.32.3
 pydantic>=2.7.0,<3.0.0
 pydantic-settings>=2.3.0,<3.0.0
 python-dotenv==1.0.0
+google-api-python-client==2.147.0
+google-auth==2.34.0
+google-auth-httplib2==0.2.0
 
 # Docling extraction
 docling

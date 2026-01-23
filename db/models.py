@@ -142,6 +142,7 @@ class ExportDestination(Base):
     )
     type: Mapped[str] = mapped_column(String(50), nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    auto_export: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     config_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     template_id: Mapped[Optional[uuid_module.UUID]] = mapped_column(
         pg_UUID(as_uuid=True), ForeignKey("export_templates.id"), nullable=True
@@ -181,6 +182,7 @@ class ExportRun(Base):
     last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     payload_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     payload_s3_key: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    result_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

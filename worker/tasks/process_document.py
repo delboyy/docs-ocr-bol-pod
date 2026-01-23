@@ -10,7 +10,7 @@ from typing import Optional
 from celery import shared_task
 from worker.celery_app import celery_app
 from db.engine import SessionLocal
-from db.models import Document, ExtractionResult, AuditLog, DocumentStatus
+from db.models import Document, ExtractionResult, AuditLog, DocumentStatus, ExportDestination, ExportRun
 from worker.config import settings
 from storage import get_storage_client, storage_context
 
@@ -290,9 +290,60 @@ def process_document(self, doc_id: str, file_path: str):
                 },
             )
 
+            auto_run_ids = []
+            if final_status == DocumentStatus.PROCESSED:
+                auto_destinations = (
+                    session.query(ExportDestination)
+                    .filter(
+                        ExportDestination.company_id == doc.company_id,
+                        ExportDestination.enabled.is_(True),
+                        ExportDestination.type == "google_sheets",
+                        ExportDestination.auto_export.is_(True),
+                    )
+                    .all()
+                )
+                for destination in auto_destinations:
+                    existing_run = (
+                        session.query(ExportRun)
+                        .filter(
+                            ExportRun.document_id == doc.id,
+                            ExportRun.destination_id == destination.id,
+                        )
+                        .order_by(ExportRun.created_at.desc())
+                        .first()
+                    )
+                    if existing_run and existing_run.status == "success":
+                        continue
+                    if existing_run:
+                        existing_run.status = "queued"
+                        existing_run.attempts = 0
+                        existing_run.last_error = None
+                        run_id = existing_run.id
+                    else:
+                        run = ExportRun(
+                            document_id=doc.id,
+                            destination_id=destination.id,
+                            status="queued",
+                            attempts=0,
+                            last_error=None,
+                            payload_hash=None,
+                            payload_s3_key=None,
+                            result_json=None,
+                            created_at=datetime.now(timezone.utc),
+                        )
+                        session.add(run)
+                        session.flush()
+                        run_id = run.id
+                    auto_run_ids.append({"run_id": str(run_id), "destination_id": str(destination.id)})
+
             session.commit()
 
-            celery_app.send_task("worker.tasks.export_document", args=[doc_id])
+            if auto_run_ids:
+                celery_app.send_task(
+                    "worker.tasks.export_document",
+                    args=[doc_id],
+                    kwargs={"run_ids": auto_run_ids},
+                )
 
             return {
                 "doc_id": doc_id,

@@ -46,6 +46,39 @@ export STORAGE_LOCAL_PATH=./storage
 ```
 Local backend uses direct streaming downloads (no presigned URLs).
 
+## Google Sheets Export (Service Account)
+
+### 1) Create Service Account + JSON
+- In Google Cloud Console, create a Service Account and download the JSON key.
+- Share your target spreadsheet with the service account email (found in the JSON as `client_email`).
+
+### 2) Set env vars
+Pick one auth method:
+```bash
+export GOOGLE_SERVICE_ACCOUNT_JSON='{"type":"service_account", ... }'
+# OR
+export GOOGLE_SERVICE_ACCOUNT_B64='<base64-json>'
+```
+
+Spreadsheet config (for smoke test or UI setup):
+```bash
+export GOOGLE_SHEETS_SPREADSHEET_ID="<spreadsheet-id>"
+export GOOGLE_SHEETS_SHEET_NAME="Sheet1"
+```
+
+### 3) Configure default destination (API)
+```bash
+curl -sS -X POST "http://localhost:8000/api/v1/companies/default/destination/google_sheets" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "spreadsheet_id": "<spreadsheet-id>",
+    "sheet_name": "Sheet1",
+    "auto_export": true
+  }'
+```
+
+If you get permission errors, confirm the sheet is shared with the service account email.
+
 ## Local Dev (Apple Silicon)
 
 ### Clean rebuild (full reset)

@@ -76,6 +76,27 @@ async def ui_home():
           <span id="exportStatus">-</span>
         </div>
       </section>
+
+      <section>
+        <h3>Google Sheets Setup</h3>
+        <div class="row">
+          <label>
+            Spreadsheet ID
+            <input id="gsSpreadsheetId" type="text" placeholder="spreadsheet ID" />
+          </label>
+          <label>
+            Sheet Name
+            <input id="gsSheetName" type="text" value="Sheet1" />
+          </label>
+          <label>
+            Auto Export
+            <input id="gsAutoExport" type="checkbox" checked />
+          </label>
+          <button id="gsSaveBtn">Save</button>
+          <button id="gsTestBtn" disabled>Test Export</button>
+        </div>
+        <div id="gsStatus">-</div>
+      </section>
     </main>
 
     <script>
@@ -87,6 +108,12 @@ async def ui_home():
       const artifactLinks = document.getElementById('artifactLinks');
       const exportBtn = document.getElementById('exportBtn');
       const exportStatus = document.getElementById('exportStatus');
+      const gsSpreadsheetId = document.getElementById('gsSpreadsheetId');
+      const gsSheetName = document.getElementById('gsSheetName');
+      const gsAutoExport = document.getElementById('gsAutoExport');
+      const gsSaveBtn = document.getElementById('gsSaveBtn');
+      const gsTestBtn = document.getElementById('gsTestBtn');
+      const gsStatus = document.getElementById('gsStatus');
 
       let currentDocId = null;
 
@@ -127,6 +154,7 @@ async def ui_home():
         docIdText.textContent = currentDocId;
         statusText.textContent = data.status || 'uploaded';
         exportBtn.disabled = false;
+        gsTestBtn.disabled = false;
         pollStatus();
       }
 
@@ -190,7 +218,7 @@ async def ui_home():
         const data = JSON.parse(body);
         const exportRunId = data.export_run_id;
         if (!exportRunId) {
-          exportStatus.textContent = 'queued';
+          exportStatus.textContent = data.status || 'queued';
           return;
         }
         pollExport(exportRunId);
@@ -201,13 +229,54 @@ async def ui_home():
         if (!res.ok) return;
         const data = await res.json();
         exportStatus.textContent = data.status || 'unknown';
+        if (data.last_error) {
+          exportStatus.textContent = `${data.status}: ${data.last_error}`;
+        }
         if (!['success','failed','skipped'].includes(data.status)) {
           setTimeout(() => pollExport(runId), 2000);
         }
       }
 
+      async function saveGoogleSheets() {
+        const spreadsheetId = gsSpreadsheetId.value.trim();
+        const sheetName = gsSheetName.value.trim() || 'Sheet1';
+        const autoExport = gsAutoExport.checked;
+        if (!spreadsheetId) {
+          alert('Spreadsheet ID is required.');
+          return;
+        }
+        gsStatus.textContent = 'saving...';
+        const res = await fetch('/api/v1/companies/default/destination/google_sheets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            spreadsheet_id: spreadsheetId,
+            sheet_name: sheetName,
+            auto_export: autoExport
+          })
+        });
+        const body = await res.text();
+        if (!res.ok) {
+          gsStatus.textContent = 'failed';
+          alert(body);
+          return;
+        }
+        const data = JSON.parse(body);
+        gsStatus.textContent = `saved (auto_export=${data.auto_export})`;
+      }
+
+      async function testGoogleSheetsExport() {
+        if (!currentDocId) {
+          alert('Upload a document first.');
+          return;
+        }
+        await triggerExport();
+      }
+
       uploadBtn.addEventListener('click', uploadFile);
       exportBtn.addEventListener('click', triggerExport);
+      gsSaveBtn.addEventListener('click', saveGoogleSheets);
+      gsTestBtn.addEventListener('click', testGoogleSheetsExport);
       loadDefaultCompany();
     </script>
   </body>

@@ -253,19 +253,38 @@ async def export_document(
 
     run_ids = []
     for dest in destinations:
-        run = ExportRun(
-            document_id=document.id,
-            destination_id=dest.id,
-            status="queued",
-            attempts=0,
-            last_error=None,
-            payload_hash=None,
-            payload_s3_key=None,
-            created_at=datetime.utcnow(),
+        existing_run = (
+            db.query(ExportRun)
+            .filter(ExportRun.document_id == document.id, ExportRun.destination_id == dest.id)
+            .order_by(ExportRun.created_at.desc())
+            .first()
         )
-        db.add(run)
-        db.flush()
-        run_ids.append({"run_id": str(run.id), "destination_id": str(dest.id)})
+        if existing_run:
+            if existing_run.status == "success":
+                continue
+            existing_run.status = "queued"
+            existing_run.attempts = 0
+            existing_run.last_error = None
+            run_id = existing_run.id
+        else:
+            run = ExportRun(
+                document_id=document.id,
+                destination_id=dest.id,
+                status="queued",
+                attempts=0,
+                last_error=None,
+                payload_hash=None,
+                payload_s3_key=None,
+                result_json=None,
+                created_at=datetime.utcnow(),
+            )
+            db.add(run)
+            db.flush()
+            run_id = run.id
+        run_ids.append({"run_id": str(run_id), "destination_id": str(dest.id)})
+
+    if not run_ids:
+        return {"export_run_id": None, "status": "skipped"}
     db.commit()
 
     celery_app.send_task("worker.tasks.export_document", args=[str(document.id)], kwargs={"run_ids": run_ids})
