@@ -1,6 +1,6 @@
 # Project Status: Receipt Autopilot (UAE)
 
-**Last Updated:** 2026-01-23 (Docling-first pipeline + R2 storage + export framework + MVP UI)
+**Last Updated:** 2026-01-23 (Docling-first pipeline + R2 storage + export framework + MVP UI + validation fixes)
 
 This document is the single source of truth for current behavior, how the system works, and how to run it. Keep it updated as changes land.
 
@@ -17,6 +17,7 @@ This document is the single source of truth for current behavior, how the system
 - Extraction interface lives in `worker/extractors/*`.
 - `ExtractResult` includes `text`, `markdown`, `tables`, `meta`.
 - Docling handles PDFs/images; PaddleOCR is **not** in critical path (optional future fallback).
+- PDF OCR is configurable via `DOCLING_PDF_OCR` (default enabled).
 
 ### Storage (Cloudflare R2 default) ✅
 - Default backend is S3-compatible (Cloudflare R2).
@@ -71,6 +72,7 @@ This document is the single source of truth for current behavior, how the system
 4) **Artifacts**
    - API provides presigned URLs via `/api/v1/documents/{doc_id}/artifacts`.
    - Optional direct download via `/api/v1/documents/{doc_id}/download?name=...`.
+   - Local backend supports direct streaming downloads (no presigned URLs).
 
 ---
 
@@ -104,6 +106,9 @@ This document is the single source of truth for current behavior, how the system
 Optional dev-only:
 - `STORAGE_BACKEND=local`
 - `LOCAL_STORAGE_DIR=./storage`
+
+Docling tuning:
+- `DOCLING_PDF_OCR=true|false` (default `true`)
 
 ---
 
@@ -177,6 +182,7 @@ Backups created during migration canonicalization:
 - Docling pulls large dependencies and downloads models on first run.
 - Export webhook must be reachable from the worker container.
 - R2 can return `RequestTimeTooSkewed` if system time is off; keep host time in sync.
+ - OCR brace escaping added to prevent prompt format crashes on `{}` in text.
 
 ---
 

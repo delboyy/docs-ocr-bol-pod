@@ -3,7 +3,8 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, UploadFile, Query, status
+from fastapi import APIRouter, Depends, File, UploadFile, Query, status, Form
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import and_
 from sqlalchemy.exc import SQLAlchemyError
@@ -27,11 +28,19 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 @router.post("/upload", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)
 async def upload_document(
     file: UploadFile = File(...),
-    source: str = Query(..., pattern="web|email|whatsapp"),
+    source_query: Optional[str] = Query(None, pattern="web|email|whatsapp"),
+    source_form: Optional[str] = Form(None),
     company_id: str = Depends(get_company_id),
     db: Session = Depends(get_db),
     storage = Depends(get_storage),
 ):
+    source = source_query or source_form
+    if not source:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=422, detail="source is required")
+    if source not in {"web", "email", "whatsapp"}:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=422, detail="Invalid source")
     filename = file.filename or "upload"
     safe_filename = os.path.basename(filename) or "upload"
     doc_id = str(uuid.uuid4())
@@ -206,6 +215,13 @@ async def download_document_artifact(
             from fastapi import HTTPException
             raise HTTPException(status_code=500, detail="Failed to generate presigned URL")
         return {"url": url}
+
+    if hasattr(storage, "resolve_path"):
+        local_path = storage.resolve_path(key)
+        if not os.path.exists(local_path):
+            from fastapi import HTTPException
+            raise HTTPException(status_code=404, detail="Artifact not found")
+        return FileResponse(local_path, filename=os.path.basename(local_path))
 
     from fastapi import HTTPException
     raise HTTPException(status_code=501, detail="Presigned URLs not supported by storage backend")

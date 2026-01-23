@@ -78,8 +78,15 @@ def extract_document(file_path: str, mime_type: str | None = None) -> ExtractRes
     except Exception as e:
         raise RuntimeError(f"Docling is not available: {e}")
 
+    def _env_flag(name: str, default: bool) -> bool:
+        raw = os.environ.get(name)
+        if raw is None:
+            return default
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+
     converter = DocumentConverter()
     timeout_seconds = float(os.environ.get("DOCLING_TIMEOUT_SECONDS", "60"))
+    pdf_ocr_enabled = _env_flag("DOCLING_PDF_OCR", True)
     for fmt in (InputFormat.PDF, InputFormat.IMAGE):
         options = converter.format_to_options.get(fmt)
         if not options or not hasattr(options, "pipeline_options"):
@@ -90,7 +97,7 @@ def extract_document(file_path: str, mime_type: str | None = None) -> ExtractRes
         pipeline_options.do_picture_classification = False
         pipeline_options.do_table_structure = False
         if fmt == InputFormat.PDF:
-            pipeline_options.do_ocr = False
+            pipeline_options.do_ocr = pdf_ocr_enabled
     result = converter.convert(file_path)
     document = getattr(result, "document", result)
 

@@ -15,6 +15,7 @@ export S3_ACCESS_KEY_ID=<key>
 export S3_SECRET_ACCESS_KEY=<secret>
 export S3_REGION=auto
 export S3_FORCE_PATH_STYLE=true
+export DOCLING_PDF_OCR=true
 ```
 
 ### Debug logs (R2 operations)
@@ -43,6 +44,7 @@ Parse S3 events:
 export STORAGE_BACKEND=local
 export STORAGE_LOCAL_PATH=./storage
 ```
+Local backend uses direct streaming downloads (no presigned URLs).
 
 ## Local Dev (Apple Silicon)
 

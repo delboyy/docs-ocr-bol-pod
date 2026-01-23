@@ -3,8 +3,8 @@ import uuid
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from api.dependencies import get_db
-from db.models import ExportRun
+from api.dependencies import get_db, get_company_id
+from db.models import ExportRun, ExportDestination
 
 router = APIRouter(prefix="/exports", tags=["exports"])
 
@@ -12,9 +12,18 @@ router = APIRouter(prefix="/exports", tags=["exports"])
 @router.get("/{export_run_id}")
 async def get_export_run(
     export_run_id: str,
+    company_id: str = Depends(get_company_id),
     db: Session = Depends(get_db),
 ):
-    run = db.query(ExportRun).filter(ExportRun.id == uuid.UUID(export_run_id)).first()
+    run = (
+        db.query(ExportRun)
+        .join(ExportDestination, ExportRun.destination_id == ExportDestination.id)
+        .filter(
+            ExportRun.id == uuid.UUID(export_run_id),
+            ExportDestination.company_id == uuid.UUID(company_id),
+        )
+        .first()
+    )
     if not run:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Export run not found")

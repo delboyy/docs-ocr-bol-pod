@@ -195,6 +195,10 @@ def process_document(self, doc_id: str, file_path: str):
             vat_math_pass = validate_result.get("vat_math_pass", False)
             validation_flags = validate_result.get("flags", [])
             flags.extend(validation_flags)
+            extract_flags = extract_result.get("flags", [])
+            for flag in extract_flags:
+                if flag not in flags:
+                    flags.append(flag)
 
             if confidence >= 0.85 and vat_math_pass:
                 final_status = DocumentStatus.PROCESSED
@@ -203,6 +207,9 @@ def process_document(self, doc_id: str, file_path: str):
             else:
                 final_status = DocumentStatus.NEEDS_REVIEW
                 flags.append("low_confidence_or_vat_mismatch")
+
+            if any(flag == "unknown_document_type" or flag.startswith("missing_") for flag in flags):
+                final_status = DocumentStatus.NEEDS_REVIEW
 
             outputs_prefix = f"outputs/{company_id}/{doc_id}"
             extracted_key = f"{outputs_prefix}/extracted.json"

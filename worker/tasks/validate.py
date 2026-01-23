@@ -14,7 +14,7 @@ from worker.celery_app import celery_app
 @celery_app.task(name="worker.tasks.validate.validate_and_score")
 def validate_and_score(extracted_fields: dict, ocr_payload: dict) -> Dict[str, Any]:
     flags = []
-    doc_type = extracted_fields.get("doc_type", "receipt")
+    doc_type = extracted_fields.get("doc_type") or "unknown"
 
     vat_check = check_vat_math(extracted_fields)
     if not vat_check["pass"] and vat_check["flag"]:
@@ -22,6 +22,8 @@ def validate_and_score(extracted_fields: dict, ocr_payload: dict) -> Dict[str, A
 
     required_check = check_required_fields(extracted_fields, doc_type)
     flags.extend(required_check["flags"])
+    if doc_type == "unknown":
+        flags.append("unknown_document_type")
 
     if is_llm_configured():
         llm_provider = get_llm_provider(settings.LLM_PROVIDER)

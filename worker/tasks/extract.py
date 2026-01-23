@@ -40,10 +40,13 @@ def llm_extract(doc_id: str, ocr_payload: dict) -> Dict[str, Any]:
     with open(prompt_path, "r") as f:
         prompt_template = f.read()
     
-    ocr_text = ocr_payload.get("text", "")
+    def _escape_braces(value: str) -> str:
+        return value.replace("{", "{{").replace("}", "}}")
+
+    ocr_text = _escape_braces(ocr_payload.get("text", ""))
     tables = ocr_payload.get("tables", [])
     
-    tables_text = json.dumps(tables) if tables else "None"
+    tables_text = _escape_braces(json.dumps(tables) if tables else "None")
     
     prompt = prompt_template.format(
         ocr_text=ocr_text,
@@ -88,7 +91,7 @@ def llm_extract(doc_id: str, ocr_payload: dict) -> Dict[str, Any]:
             
             validated = DocumentExtraction(**extracted_data)
             
-            extracted_fields = validated.model_dump(exclude_none=True)
+            extracted_fields = validated.model_dump(mode="json", exclude_none=True)
             extracted_fields["confidence"] = validated.confidence
             extracted_fields["flags"] = validated.flags
             

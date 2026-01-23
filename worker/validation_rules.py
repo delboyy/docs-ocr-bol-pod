@@ -30,16 +30,19 @@ def check_vat_math(extracted_fields: Dict[str, Any]) -> Dict[str, Any]:
         return {"pass": False, "flag": "vat_math_fail"}
 
 
+UNKNOWN_REQUIRED_FIELDS = ["vendor_name", "date", "total"]
+
 REQUIRED_FIELDS_BY_TYPE = {
     "tax_invoice": ["vendor_name", "date", "subtotal", "vat_amount", "total", "invoice_number"],
     "simplified_tax_invoice": ["vendor_name", "date", "subtotal", "vat_amount", "total"],
     "receipt": ["vendor_name", "date", "total"],
     "credit_note": ["vendor_name", "date", "subtotal", "vat_amount", "total"],
+    "unknown": UNKNOWN_REQUIRED_FIELDS,
 }
 
 
 def check_required_fields(extracted_fields: Dict[str, Any], doc_type: str) -> Dict[str, Any]:
-    required_fields = REQUIRED_FIELDS_BY_TYPE.get(doc_type, [])
+    required_fields = REQUIRED_FIELDS_BY_TYPE.get(doc_type, UNKNOWN_REQUIRED_FIELDS)
     missing = []
     flags = []
 
@@ -101,6 +104,7 @@ PENALTIES = {
     "missing_subtotal": -0.05,
     "duplicate_suspected": -0.20,
     "llm_verify_fail": -0.15,
+    "unknown_document_type": -0.15,
 }
 
 

@@ -50,6 +50,9 @@ class LocalStorageClient:
     def generate_presigned_url(self, key: str, expires_in: int = 600) -> Optional[str]:
         return None
 
+    def resolve_path(self, key: str) -> str:
+        return self._full_path(key)
+
     def stage_to_local(self, key: str, local_path: str) -> bool:
         full_path = self._full_path(key)
         if os.path.exists(local_path):
