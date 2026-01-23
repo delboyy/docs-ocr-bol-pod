@@ -1,0 +1,20 @@
+{
+  "sample_receipt_simple.png": {
+    "vendor_name": "Test Vendor",
+    "total": 50.00,
+    "doc_type": "receipt",
+    "date": "2025-01-16",
+    "currency": "AED"
+  },
+  "sample_invoice_simple.pdf": {
+    "vendor_name": "Test Company LLC",
+    "invoice_number": "INV-001",
+    "total": 115.50,
+    "subtotal": 110.00,
+    "vat_amount": 5.50,
+    "doc_type": "tax_invoice",
+    "date": "2025-01-16",
+    "currency": "AED",
+    "supplier_trn": "123456789012345"
+  }
+}

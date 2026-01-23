@@ -1,0 +1,82 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    ports:
+      - "8000:8000"
+    environment:
+      API_HOST: "0.0.0.0"
+      API_PORT: "8000"
+      DATABASE_URL: "postgresql+psycopg://postgres:postgres@postgres:5432/receipt_autopilot"
+      REDIS_URL: "redis://redis:6379/0"
+      STORAGE_BACKEND: "${STORAGE_BACKEND:-s3}"
+      STORAGE_LOCAL_PATH: "/app/storage"
+      S3_ENDPOINT_URL: "${S3_ENDPOINT_URL:-}"
+      S3_BUCKET: "${S3_BUCKET:-}"
+      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
+      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
+      S3_REGION: "${S3_REGION:-auto}"
+      S3_FORCE_PATH_STYLE: "${S3_FORCE_PATH_STYLE:-true}"
+    env_file:
+      - .env
+    depends_on:
+      - redis
+      - postgres
+    volumes:
+      - ./api:/app/api
+      - ./db:/app/db
+      - ./storage:/app/storage
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    platform: linux/amd64
+    environment:
+      DATABASE_URL: "postgresql+psycopg://postgres:postgres@postgres:5432/receipt_autopilot"
+      REDIS_URL: "redis://redis:6379/0"
+      STORAGE_BACKEND: "${STORAGE_BACKEND:-s3}"
+      STORAGE_LOCAL_PATH: "/app/storage"
+      S3_ENDPOINT_URL: "${S3_ENDPOINT_URL:-}"
+      S3_BUCKET: "${S3_BUCKET:-}"
+      S3_ACCESS_KEY_ID: "${S3_ACCESS_KEY_ID:-}"
+      S3_SECRET_ACCESS_KEY: "${S3_SECRET_ACCESS_KEY:-}"
+      S3_REGION: "${S3_REGION:-auto}"
+      S3_FORCE_PATH_STYLE: "${S3_FORCE_PATH_STYLE:-true}"
+      EXTRACTOR_BACKEND: "docling"
+      STORE_INTERMEDIATE_ARTIFACTS: "${STORE_INTERMEDIATE_ARTIFACTS:-true}"
+      INTERMEDIATE_RETENTION_DAYS: "${INTERMEDIATE_RETENTION_DAYS:-30}"
+      PYTHONPATH: "/app"
+      DOCLING_TIMEOUT_SECONDS: "60"
+      XDG_CACHE_HOME: "/root/.cache"
+    env_file:
+      - .env
+    depends_on:
+      - redis
+      - postgres
+    volumes:
+      - ./worker:/app/worker
+      - ./db:/app/db
+      - ./storage:/app/storage
+      - worker_cache:/root/.cache
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_DB=receipt_autopilot
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
+  worker_cache:

@@ -1,0 +1,20 @@
+# Worker runtime
+sqlalchemy==2.0.23
+alembic==1.12.1
+psycopg[binary]==3.3.2
+celery==5.3.4
+redis==5.0.1
+boto3==1.29.0
+requests==2.32.3
+pydantic>=2.7.0,<3.0.0
+pydantic-settings>=2.3.0,<3.0.0
+python-dotenv==1.0.0
+
+# Docling extraction
+docling
+pillow>=10.0.0
+imagehash>=4.3.0
+
+# LLM Providers
+openai==1.50.0
+anthropic==0.35.0

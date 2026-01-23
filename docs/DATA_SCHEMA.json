@@ -1,0 +1,21 @@
+{
+  "DocumentExtraction": {
+    "doc_id": "string",
+    "company_id": "string",
+    "source": "web|email|whatsapp",
+    "vendor_name": "string|null",
+    "invoice_number": "string|null",
+    "doc_type": "tax_invoice|simplified_tax_invoice|receipt|credit_note|unknown",
+    "date": "YYYY-MM-DD|null",
+    "currency": "AED|USD|...|null",
+    "subtotal": "number|null",
+    "vat_amount": "number|null",
+    "total": "number|null",
+    "supplier_trn": "string|null",
+    "confidence": "number (0-1)",
+    "flags": [
+      "string"
+    ],
+    "notes": "string|null"
+  }
+}
