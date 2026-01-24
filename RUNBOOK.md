@@ -81,6 +81,11 @@ If you get permission errors, confirm the sheet is shared with the service accou
 
 ## Local Dev (Apple Silicon)
 
+### Fast verify (no rebuild)
+```bash
+SMOKE_SKIP_BUILD=1 ./scripts/verify_local.sh
+```
+
 ### Clean rebuild (full reset)
 ```bash
 docker compose down -v

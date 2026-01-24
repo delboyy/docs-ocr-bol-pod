@@ -17,6 +17,7 @@ from worker.exports import (
     WebhookExportError,
     send_google_sheets,
     GoogleSheetsExportError,
+    preflight_google_sheets,
 )
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -150,6 +151,7 @@ def export_document(self, doc_id: str, force: bool = False, run_ids: list | None
                         response = send_webhook(payload, destination.config_json)
                         attempts = response.get("attempts", 1)
                     elif destination.type == "google_sheets":
+                        preflight_google_sheets(destination.config_json)
                         response = send_google_sheets(payload, destination.config_json)
                         attempts = 1
                         result_json = response

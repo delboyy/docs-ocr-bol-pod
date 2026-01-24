@@ -41,6 +41,18 @@ def _load_service_account_info() -> Tuple[dict, str]:
     return info, email
 
 
+def preflight_google_sheets(config: Dict[str, Any]) -> str:
+    spreadsheet_id = config.get("spreadsheet_id")
+    if not spreadsheet_id:
+        raise GoogleSheetsExportError("Destination config missing spreadsheet_id")
+    _, email = _load_service_account_info()
+    if not email:
+        raise GoogleSheetsExportError(
+            "Google service account credentials missing client_email. Recreate the JSON key and try again."
+        )
+    return email
+
+
 def _get_sheet_titles(service, spreadsheet_id: str) -> List[str]:
     resp = service.spreadsheets().get(
         spreadsheetId=spreadsheet_id,

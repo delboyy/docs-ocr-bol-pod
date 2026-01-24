@@ -96,6 +96,12 @@ if [[ -n "${GOOGLE_SHEETS_SPREADSHEET_ID:-}" ]]; then
   fi
 fi
 
+if [[ -n "${GOOGLE_SHEETS_SPREADSHEET_ID:-}" && "${GSHEET_ENABLED}" == "0" ]]; then
+  echo "Google Sheets spreadsheet configured but service account credentials are missing."
+  echo "Set GOOGLE_SERVICE_ACCOUNT_JSON or GOOGLE_SERVICE_ACCOUNT_B64."
+  exit 1
+fi
+
 WEBHOOK_PORT="${WEBHOOK_PORT:-9001}"
 WEBHOOK_LOG="${WEBHOOK_LOG:-/tmp/webhook_smoke.log}"
 
@@ -135,10 +141,28 @@ cleanup() {
 trap cleanup EXIT
 
 # Ensure stack is up (include worker)
-if [[ "${SMOKE_SKIP_BUILD:-}" == "1" ]]; then
-  docker compose up -d postgres redis api worker
+services_up() {
+  local running
+  running=$(docker compose ps --services --filter "status=running" | tr '\n' ' ')
+  [[ "$running" == *"api"* && "$running" == *"worker"* && "$running" == *"postgres"* && "$running" == *"redis"* ]]
+}
+
+if [[ "${SMOKE_SKIP_UP:-}" == "1" ]]; then
+  if ! services_up; then
+    echo "SMOKE_SKIP_UP=1 but services are not all running. Start the stack first."
+    exit 1
+  fi
+  echo "Skipping docker compose up (SMOKE_SKIP_UP=1)."
 else
-  docker compose up -d --build postgres redis api worker
+  if services_up; then
+    echo "Services already running; skipping docker compose up."
+  else
+    if [[ "${SMOKE_SKIP_BUILD:-}" == "1" ]]; then
+      docker compose up -d postgres redis api worker
+    else
+      docker compose up -d --build postgres redis api worker
+    fi
+  fi
 fi
 
 echo "Waiting for API..."
@@ -238,7 +262,7 @@ values (
 SQL
 fi
 
-TMP_UPLOAD=$(mktemp /tmp/receipt_smoke_XXXXXX.png)
+TMP_UPLOAD=$(mktemp /tmp/receipt_smoke_XXXXXX)
 cp tests/fixtures/sample_receipt_simple.png "$TMP_UPLOAD"
 python - <<PY
 import os

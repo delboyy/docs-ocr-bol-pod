@@ -141,6 +141,11 @@ SMOKE_SKIP_BUILD=1 ./scripts/smoke_test_e2e.sh
 python scripts/parse_s3_events.py
 ```
 
+### Fast verify helper
+```
+SMOKE_SKIP_BUILD=1 ./scripts/verify_local.sh
+```
+
 ### 4) Open MVP UI
 - Visit `http://localhost:8000/`
 
@@ -149,7 +154,7 @@ python scripts/parse_s3_events.py
 ## Database & Migrations
 
 - Canonical migrations live in `alembic/versions`.
-- Current head: `005_add_export_auto_and_result_json`.
+- Current head: `005_export_auto_result`.
 - Apply with:
 ```
 docker compose exec -T api alembic upgrade head
@@ -181,7 +186,7 @@ Backups created during migration canonicalization:
 
 ### Latest Validation (2026-01-23)
 - `docker compose up -d --build`
-- `docker compose exec -T api alembic heads` → `005_add_export_auto_and_result_json`
+- `docker compose exec -T api alembic heads` → `005_export_auto_result`
 - `docker compose exec -T api alembic upgrade head`
 - `SMOKE_SKIP_BUILD=1 ./scripts/smoke_test_e2e.sh` → processed + export success
 - `python scripts/parse_s3_events.py` → SOURCE_GET=1, PUT=5 for latest doc_id

@@ -225,12 +225,18 @@ async def ui_home():
       }
 
       async function pollExport(runId) {
-        const res = await fetch(`/api/v1/exports/${runId}`);
+        const companyId = companyInput.value.trim();
+        const res = await fetch(`/api/v1/exports/${runId}`, {
+          headers: { 'X-Company-Id': companyId }
+        });
         if (!res.ok) return;
         const data = await res.json();
         exportStatus.textContent = data.status || 'unknown';
         if (data.last_error) {
           exportStatus.textContent = `${data.status}: ${data.last_error}`;
+        }
+        if (data.result_json && data.result_json.updatedRange) {
+          exportStatus.textContent = `${data.status}: ${data.result_json.updatedRange}`;
         }
         if (!['success','failed','skipped'].includes(data.status)) {
           setTimeout(() => pollExport(runId), 2000);

@@ -36,5 +36,6 @@ async def get_export_run(
         "status": run.status,
         "attempts": run.attempts,
         "last_error": run.last_error,
+        "result_json": run.result_json,
         "created_at": run.created_at.isoformat() if run.created_at else None,
     }

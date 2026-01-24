@@ -1,6 +1,10 @@
 from worker.exports.mapping import apply_mapping
 from worker.exports.webhook import send_webhook, WebhookExportError
-from worker.exports.google_sheets import append_row as send_google_sheets, GoogleSheetsExportError
+from worker.exports.google_sheets import (
+    append_row as send_google_sheets,
+    GoogleSheetsExportError,
+    preflight_google_sheets,
+)
 
 __all__ = [
     "apply_mapping",
@@ -8,4 +12,5 @@ __all__ = [
     "WebhookExportError",
     "send_google_sheets",
     "GoogleSheetsExportError",
+    "preflight_google_sheets",
 ]

@@ -26,6 +26,7 @@ services:
     volumes:
       - ./api:/app/api
       - ./db:/app/db
+      - ./alembic:/app/alembic
       - ./storage:/app/storage
 
   worker:
@@ -49,6 +50,10 @@ services:
       INTERMEDIATE_RETENTION_DAYS: "${INTERMEDIATE_RETENTION_DAYS:-30}"
       GOOGLE_SERVICE_ACCOUNT_JSON: "${GOOGLE_SERVICE_ACCOUNT_JSON:-}"
       GOOGLE_SERVICE_ACCOUNT_B64: "${GOOGLE_SERVICE_ACCOUNT_B64:-}"
+      DOCLING_CACHE_DIR: "/root/.cache/docling"
+      HF_HOME: "/root/.cache/huggingface"
+      TORCH_HOME: "/root/.cache/torch"
+      RAPIDOCR_CACHE_DIR: "/root/.cache/rapidocr"
       PYTHONPATH: "/app"
       DOCLING_TIMEOUT_SECONDS: "60"
       XDG_CACHE_HOME: "/root/.cache"
