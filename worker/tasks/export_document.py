@@ -184,6 +184,15 @@ def export_document(self, doc_id: str, force: bool = False, run_ids: list | None
                     run.payload_hash = payload_hash
                     run.payload_s3_key = payload_key
                     run.result_json = result_json
+                logger.info(
+                    "AUTO_EXPORT_RESULT doc_id=%s destination_id=%s export_run_id=%s status=%s updatedRange=%s error=%s",
+                    doc_id,
+                    destination.id,
+                    run.id,
+                    status,
+                    (result_json or {}).get("updatedRange") if isinstance(result_json, dict) else None,
+                    last_error,
+                )
                 results.append(
                     {
                         "destination_id": str(destination.id),

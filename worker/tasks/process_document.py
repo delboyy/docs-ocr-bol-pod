@@ -291,7 +291,9 @@ def process_document(self, doc_id: str, file_path: str):
             )
 
             auto_run_ids = []
+            auto_export_reason = "status_not_processed"
             if final_status == DocumentStatus.PROCESSED:
+                auto_export_reason = "no_auto_destinations"
                 auto_destinations = (
                     session.query(ExportDestination)
                     .filter(
@@ -335,6 +337,8 @@ def process_document(self, doc_id: str, file_path: str):
                         session.flush()
                         run_id = run.id
                     auto_run_ids.append({"run_id": str(run_id), "destination_id": str(destination.id)})
+                if auto_run_ids:
+                    auto_export_reason = "scheduled"
 
             session.commit()
 
@@ -343,6 +347,19 @@ def process_document(self, doc_id: str, file_path: str):
                     "worker.tasks.export_document",
                     args=[doc_id],
                     kwargs={"run_ids": auto_run_ids},
+                )
+                logger.info(
+                    "AUTO_EXPORT_SCHEDULED doc_id=%s status=%s destinations=%s",
+                    doc_id,
+                    final_status.value,
+                    auto_run_ids,
+                )
+            else:
+                logger.info(
+                    "AUTO_EXPORT_SKIPPED doc_id=%s status=%s reason=%s",
+                    doc_id,
+                    final_status.value,
+                    auto_export_reason,
                 )
 
             return {

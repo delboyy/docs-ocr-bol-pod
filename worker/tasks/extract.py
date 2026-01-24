@@ -1,8 +1,9 @@
 import json
 import logging
+import re
+from datetime import datetime, date as Date
 from pathlib import Path
 from typing import Dict, Optional, Any
-from datetime import datetime
 
 from pydantic import ValidationError
 
@@ -14,24 +15,100 @@ from worker.celery_app import celery_app
 logger = logging.getLogger(__name__)
 
 
+def _guess_vendor(lines: list[str]) -> Optional[str]:
+    for line in lines:
+        cleaned = line.strip()
+        if not cleaned:
+            continue
+        lowered = cleaned.lower()
+        if any(token in lowered for token in ["invoice", "tax invoice", "receipt"]):
+            continue
+        return cleaned
+    return None
+
+
+def _parse_date(text: str) -> Optional[Date]:
+    patterns = [
+        r"(\d{4})-(\d{2})-(\d{2})",
+        r"(\d{2})/(\d{2})/(\d{4})",
+        r"(\d{2})-(\d{2})-(\d{4})",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, text)
+        if not match:
+            continue
+        parts = list(match.groups())
+        try:
+            if pattern.startswith("(\\d{4})"):
+                year, month, day = map(int, parts)
+            else:
+                day, month, year = map(int, parts)
+            return Date(year, month, day)
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_total(text: str) -> Optional[float]:
+    candidates = re.findall(r"(\d{1,3}(?:[\\d,]*)(?:\\.\\d{2})?)", text)
+    values = []
+    for raw in candidates:
+        cleaned = raw.replace(",", "")
+        try:
+            values.append(float(cleaned))
+        except ValueError:
+            continue
+    if not values:
+        return None
+    return max(values)
+
+
+def _fallback_extract(text: str, doc_id: str, company_id: str, source: str) -> Dict[str, Any]:
+    lines = [line.strip() for line in text.splitlines()]
+    vendor = _guess_vendor(lines)
+    parsed_date = _parse_date(text)
+    total = _parse_total(text)
+
+    doc_type = "receipt" if total is not None or parsed_date is not None else "unknown"
+    extracted_data = {
+        "doc_id": doc_id,
+        "company_id": company_id,
+        "source": source,
+        "vendor_name": vendor,
+        "doc_type": doc_type,
+        "date": parsed_date,
+        "total": total,
+        "confidence": 0.6,
+        "flags": ["llm_skipped", "heuristic_extraction"],
+        "notes": "LLM disabled; heuristic extraction from text",
+    }
+
+    try:
+        validated = DocumentExtraction(**extracted_data)
+        extracted_fields = validated.model_dump(mode="json", exclude_none=True)
+    except ValidationError:
+        extracted_fields = extracted_data
+        if isinstance(parsed_date, Date):
+            extracted_fields["date"] = parsed_date.isoformat()
+
+    return {
+        "success": True,
+        "extracted_fields": extracted_fields,
+        "confidence": extracted_fields.get("confidence", 0.6),
+        "flags": extracted_fields.get("flags", []),
+        "notes": extracted_fields.get("notes"),
+    }
+
+
 @celery_app.task(name="worker.tasks.extract.llm_extract")
 def llm_extract(doc_id: str, ocr_payload: dict) -> Dict[str, Any]:
     if not is_llm_configured():
-        return {
-            "success": True,
-            "extracted_fields": {
-                "doc_id": doc_id,
-                "company_id": str(ocr_payload.get("company_id", "")),
-                "source": ocr_payload.get("source", "web"),
-                "doc_type": "unknown",
-                "confidence": 0.0,
-                "flags": ["llm_skipped"],
-                "notes": "LLM disabled or not configured",
-            },
-            "confidence": 0.0,
-            "flags": ["llm_skipped"],
-            "notes": "LLM disabled or not configured",
-        }
+        return _fallback_extract(
+            ocr_payload.get("text", ""),
+            doc_id,
+            str(ocr_payload.get("company_id", "")),
+            ocr_payload.get("source", "web"),
+        )
 
     provider = get_llm_provider(settings.LLM_PROVIDER)
     
