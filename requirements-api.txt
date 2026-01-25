@@ -11,3 +11,11 @@ boto3==1.29.0
 pydantic==2.5.3
 pydantic-settings==2.1.0
 python-dotenv==1.0.0
+
+# Google API (for one-time exports)
+google-api-python-client==2.147.0
+google-auth==2.34.0
+google-auth-httplib2==0.2.0
+
+# PDF generation (for email exporter)
+reportlab==4.0.7

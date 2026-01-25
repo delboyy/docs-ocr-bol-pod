@@ -13,6 +13,9 @@ google-api-python-client==2.147.0
 google-auth==2.34.0
 google-auth-httplib2==0.2.0
 
+# PDF generation (for email exporter)
+reportlab==4.0.7
+
 # Docling extraction
 docling
 pillow>=10.0.0

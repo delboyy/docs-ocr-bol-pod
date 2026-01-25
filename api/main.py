@@ -6,7 +6,7 @@ from redis import Redis
 from redis.exceptions import RedisError
 
 from api.config import settings
-from api.routers import documents, export, companies, exports
+from api.routers import documents, export, companies, exports, bol, pod, claims
 from api.dependencies import get_db, get_storage
 
 app = FastAPI(title="Receipt Autopilot API")
@@ -20,6 +20,9 @@ app.add_middleware(
 )
 
 app.include_router(documents.router, prefix="/api/v1")
+app.include_router(bol.router, prefix="/api/v1")
+app.include_router(pod.router, prefix="/api/v1")
+app.include_router(claims.router, prefix="/api/v1")
 app.include_router(export.router, prefix="/api/v1")
 app.include_router(companies.router, prefix="/api/v1")
 app.include_router(exports.router, prefix="/api/v1")
