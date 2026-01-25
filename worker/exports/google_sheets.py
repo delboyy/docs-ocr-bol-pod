@@ -2,6 +2,8 @@ import base64
 import json
 import logging
 import os
+import re
+from datetime import date as Date, datetime
 from typing import Any, Dict, List, Tuple
 
 from google.oauth2.service_account import Credentials
@@ -13,6 +15,18 @@ from worker.exports.mapping import apply_mapping
 logger = logging.getLogger(__name__)
 
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
+BASE_FIELDS = [
+    "doc_id",
+    "source",
+    "doc_type",
+    "vendor_name",
+    "invoice_number",
+    "date",
+    "subtotal",
+    "vat_amount",
+    "total",
+    "currency",
+]
 
 
 class GoogleSheetsExportError(RuntimeError):
@@ -60,6 +74,17 @@ def _get_sheet_titles(service, spreadsheet_id: str) -> List[str]:
     ).execute()
     sheets = resp.get("sheets", [])
     return [s.get("properties", {}).get("title") for s in sheets if s.get("properties")]
+
+
+def _normalize_header(value: str) -> str:
+    cleaned = re.sub(r"\s+", " ", value or "").strip().lower()
+    return cleaned
+
+
+def _serialize_value(value: Any) -> Any:
+    if isinstance(value, (datetime, Date)):
+        return value.isoformat()
+    return value
 
 
 def _ensure_sheet(service, spreadsheet_id: str, sheet_name: str, create_if_missing: bool) -> None:
@@ -115,20 +140,48 @@ def append_row(payload: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, Any
     try:
         _ensure_sheet(service, spreadsheet_id, sheet_name, create_sheet_if_missing)
 
-        column_names, row_values = _extract_row(payload, columns)
-        if create_header_if_missing and column_names:
-            header_resp = service.spreadsheets().values().get(
+        header_resp = service.spreadsheets().values().get(
+            spreadsheetId=spreadsheet_id,
+            range=f"{sheet_name}!1:1",
+        ).execute()
+        header_values = header_resp.get("values", [])
+        headers = header_values[0] if header_values else []
+
+        if not headers or not any(h for h in headers):
+            if not create_header_if_missing:
+                raise GoogleSheetsExportError(
+                    "Sheet has no header row. Enable create_header_if_missing or add headers."
+                )
+            if isinstance(columns, list):
+                headers = [str(col) for col in columns]
+            elif isinstance(columns, dict):
+                headers = list(columns.keys())
+            else:
+                headers = list(BASE_FIELDS)
+            service.spreadsheets().values().update(
                 spreadsheetId=spreadsheet_id,
                 range=f"{sheet_name}!1:1",
+                valueInputOption="RAW",
+                body={"values": [headers]},
             ).execute()
-            existing = header_resp.get("values", [])
-            if not existing or not any(existing[0]):
-                service.spreadsheets().values().update(
-                    spreadsheetId=spreadsheet_id,
-                    range=f"{sheet_name}!1:1",
-                    valueInputOption="RAW",
-                    body={"values": [column_names]},
-                ).execute()
+
+        if isinstance(columns, dict):
+            mapped_payload = apply_mapping(payload, {"fields": columns})
+            values = {key: _serialize_value(mapped_payload.get(key)) for key in columns.keys()}
+        elif isinstance(columns, list):
+            values = {str(key): _serialize_value(payload.get(key)) for key in columns}
+        else:
+            values = {key: _serialize_value(payload.get(key)) for key in BASE_FIELDS}
+
+        normalized_values = {_normalize_header(k): v for k, v in values.items() if v is not None}
+
+        row_values: List[Any] = ["" for _ in headers]
+        filled = 0
+        for idx, header in enumerate(headers):
+            normalized = _normalize_header(str(header))
+            if normalized and normalized in normalized_values:
+                row_values[idx] = normalized_values[normalized]
+                filled += 1
 
         append_resp = service.spreadsheets().values().append(
             spreadsheetId=spreadsheet_id,
@@ -158,4 +211,6 @@ def append_row(payload: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, Any
         "updatedRows": updated_rows,
         "sheet_name": sheet_name,
         "spreadsheet_id": spreadsheet_id,
+        "mapped_headers": len(headers),
+        "filled": filled,
     }

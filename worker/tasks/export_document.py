@@ -184,6 +184,13 @@ def export_document(self, doc_id: str, force: bool = False, run_ids: list | None
                     run.payload_hash = payload_hash
                     run.payload_s3_key = payload_key
                     run.result_json = result_json
+                if destination.type == "google_sheets" and isinstance(result_json, dict):
+                    logger.info(
+                        "SHEETS_APPEND mapped_headers=%s filled=%s updatedRange=%s",
+                        result_json.get("mapped_headers"),
+                        result_json.get("filled"),
+                        result_json.get("updatedRange"),
+                    )
                 logger.info(
                     "AUTO_EXPORT_RESULT doc_id=%s destination_id=%s export_run_id=%s status=%s updatedRange=%s error=%s",
                     doc_id,

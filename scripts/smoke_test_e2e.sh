@@ -335,6 +335,10 @@ fi
 
 export_status=""
 if [[ "$status" == "processed" ]]; then
+  if [[ "$GSHEET_ENABLED" == "0" ]]; then
+    curl -sS -X POST "http://localhost:8000/api/v1/documents/$DOC_ID/export" \
+      -H "X-Company-Id: $COMPANY_ID" >/dev/null
+  fi
   export_status=$(docker compose exec -T postgres psql -U postgres -d receipt_autopilot -t -A \
     -c "select status from export_runs where document_id='$DOC_ID' order by created_at desc limit 1")
   export_status=$(echo "$export_status" | tr -d '[:space:]')
@@ -355,6 +359,17 @@ if [[ -z "$export_status" ]]; then
 fi
 
 if [[ "$status" == "processed" ]]; then
+  if [[ "$export_status" != "success" && "$export_status" != "skipped" && "$export_status" != "failed" ]]; then
+    for i in {1..30}; do
+      export_status=$(docker compose exec -T postgres psql -U postgres -d receipt_autopilot -t -A \
+        -c "select status from export_runs where document_id='$DOC_ID' order by created_at desc limit 1")
+      export_status=$(echo "$export_status" | tr -d '[:space:]')
+      if [[ "$export_status" == "success" || "$export_status" == "skipped" || "$export_status" == "failed" ]]; then
+        break
+      fi
+      sleep 2
+    done
+  fi
   if [[ "$export_status" != "success" && "$export_status" != "skipped" ]]; then
     echo "Export run not successful: $export_status"
     exit 1

@@ -64,6 +64,11 @@ docs/_build/
 *.backup
 *~
 
+secrets/
+secrets/*.json
+credentials.json
+service-account.json
+
 # Temporary files
 *.tmp
 *.temp
