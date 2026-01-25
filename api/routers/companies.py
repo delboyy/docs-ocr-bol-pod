@@ -21,6 +21,10 @@ DEFAULT_SHEET_COLUMNS = [
     "doc_type",
     "source",
 ]
+DEFAULT_SHEET_ALIASES = {
+    "merchant": "vendor_name",
+    "tax": "vat_amount",
+}
 
 
 class GoogleSheetsDestinationRequest(BaseModel):
@@ -28,6 +32,12 @@ class GoogleSheetsDestinationRequest(BaseModel):
     sheet_name: str = Field(default="Sheet1", min_length=1)
     auto_export: bool = True
     create_header_if_missing: bool = True
+    aliases: dict[str, str] = Field(default_factory=lambda: dict(DEFAULT_SHEET_ALIASES))
+    extras_column: str = "extras_json"
+    include_extras: bool = True
+    schema_mode: str = "add_missing"
+    headers: list[str] | None = None
+    freeze_header: bool = True
 
 
 @router.get("/default")
@@ -52,6 +62,12 @@ async def set_default_google_sheets_destination(
         "sheet_name": request.sheet_name,
         "create_header_if_missing": request.create_header_if_missing,
         "columns": DEFAULT_SHEET_COLUMNS,
+        "aliases": request.aliases or dict(DEFAULT_SHEET_ALIASES),
+        "extras_column": request.extras_column or "extras_json",
+        "include_extras": request.include_extras,
+        "schema_mode": request.schema_mode or "add_missing",
+        "headers": request.headers,
+        "freeze_header": request.freeze_header,
     }
 
     destination = (

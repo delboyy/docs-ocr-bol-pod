@@ -92,9 +92,28 @@ async def ui_home():
             Auto Export
             <input id="gsAutoExport" type="checkbox" checked />
           </label>
+          <label>
+            Schema Mode
+            <select id="gsSchemaMode">
+              <option value="add_missing" selected>Add Missing</option>
+              <option value="safe">Safe (no changes)</option>
+            </select>
+          </label>
+          <label>
+            Extras Column
+            <input id="gsExtrasColumn" type="text" value="extras_json" />
+          </label>
+          <label>
+            Include Extras
+            <input id="gsIncludeExtras" type="checkbox" checked />
+          </label>
           <button id="gsSaveBtn">Save</button>
           <button id="gsTestBtn" disabled>Test Export</button>
         </div>
+        <label>
+          Aliases (JSON)
+          <textarea id="gsAliases" rows="3">{ "merchant": "vendor_name", "tax": "vat_amount" }</textarea>
+        </label>
         <div id="gsStatus">-</div>
       </section>
     </main>
@@ -111,6 +130,10 @@ async def ui_home():
       const gsSpreadsheetId = document.getElementById('gsSpreadsheetId');
       const gsSheetName = document.getElementById('gsSheetName');
       const gsAutoExport = document.getElementById('gsAutoExport');
+      const gsSchemaMode = document.getElementById('gsSchemaMode');
+      const gsExtrasColumn = document.getElementById('gsExtrasColumn');
+      const gsIncludeExtras = document.getElementById('gsIncludeExtras');
+      const gsAliases = document.getElementById('gsAliases');
       const gsSaveBtn = document.getElementById('gsSaveBtn');
       const gsTestBtn = document.getElementById('gsTestBtn');
       const gsStatus = document.getElementById('gsStatus');
@@ -247,6 +270,16 @@ async def ui_home():
         const spreadsheetId = gsSpreadsheetId.value.trim();
         const sheetName = gsSheetName.value.trim() || 'Sheet1';
         const autoExport = gsAutoExport.checked;
+        const schemaMode = gsSchemaMode.value;
+        const extrasColumn = gsExtrasColumn.value.trim() || 'extras_json';
+        const includeExtras = gsIncludeExtras.checked;
+        let aliases = null;
+        try {
+          aliases = JSON.parse(gsAliases.value.trim() || '{}');
+        } catch (e) {
+          gsStatus.textContent = 'Invalid aliases JSON.';
+          return;
+        }
         if (!spreadsheetId) {
           alert('Spreadsheet ID is required.');
           return;
@@ -258,7 +291,12 @@ async def ui_home():
           body: JSON.stringify({
             spreadsheet_id: spreadsheetId,
             sheet_name: sheetName,
-            auto_export: autoExport
+            auto_export: autoExport,
+            aliases: aliases,
+            extras_column: extrasColumn,
+            include_extras: includeExtras,
+            schema_mode: schemaMode,
+            freeze_header: true
           })
         });
         const body = await res.text();

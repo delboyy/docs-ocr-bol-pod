@@ -186,9 +186,10 @@ def export_document(self, doc_id: str, force: bool = False, run_ids: list | None
                     run.result_json = result_json
                 if destination.type == "google_sheets" and isinstance(result_json, dict):
                     logger.info(
-                        "SHEETS_APPEND mapped_headers=%s filled=%s updatedRange=%s",
+                        "SHEETS_APPEND mapped_headers=%s filled=%s extras_keys=%s updatedRange=%s",
                         result_json.get("mapped_headers"),
                         result_json.get("filled"),
+                        result_json.get("extras_keys"),
                         result_json.get("updatedRange"),
                     )
                 logger.info(

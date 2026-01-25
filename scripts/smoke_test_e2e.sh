@@ -223,12 +223,18 @@ values (
   'google_sheets',
   true,
   true,
-  '{
-     "spreadsheet_id": "${GOOGLE_SHEETS_SPREADSHEET_ID}",
-     "sheet_name": "${SHEET_NAME}",
-     "create_header_if_missing": true,
-     "columns": ["doc_id","vendor_name","invoice_number","date","subtotal","vat_amount","total","currency","doc_type","source"]
-   }',
+   '{
+      "spreadsheet_id": "${GOOGLE_SHEETS_SPREADSHEET_ID}",
+      "sheet_name": "${SHEET_NAME}",
+      "create_header_if_missing": true,
+      "schema_mode": "add_missing",
+      "freeze_header": true,
+      "headers": ["doc_id","vendor_name","invoice_number","date","subtotal","vat_amount","total","currency","doc_type","source","extras_json"],
+      "columns": ["doc_id","vendor_name","invoice_number","date","subtotal","vat_amount","total","currency","doc_type","source"],
+      "aliases": {"merchant":"vendor_name","tax":"vat_amount"},
+      "extras_column": "extras_json",
+      "include_extras": true
+    }',
   null,
   now()
 );
@@ -391,7 +397,50 @@ payload = '''$result_json'''
 data = json.loads(payload) if payload.strip() else {}
 if not data.get("updatedRange"):
     raise SystemExit("Google Sheets export missing updatedRange (row not appended?)")
+if "extras_keys" not in data:
+    raise SystemExit("Google Sheets export missing extras_keys (alias/extras mapping not applied)")
+if data.get("extras_keys", 0) < 0:
+    raise SystemExit("Google Sheets export extras_keys is invalid")
 print("Google Sheets export result:", data)
+PY
+
+  docker compose exec -T worker python - <<PY
+import os, base64, json, re
+from google.oauth2 import service_account
+from googleapiclient.discovery import build
+
+spreadsheet_id = "${GOOGLE_SHEETS_SPREADSHEET_ID}"
+sheet_name = "${GOOGLE_SHEETS_SHEET_NAME:-Sheet1}"
+
+raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON")
+if not raw:
+    b64 = os.environ.get("GOOGLE_SERVICE_ACCOUNT_B64", "")
+    raw = base64.b64decode(b64).decode("utf-8")
+info = json.loads(raw)
+creds = service_account.Credentials.from_service_account_info(
+    info, scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"]
+)
+service = build("sheets", "v4", credentials=creds, cache_discovery=False)
+
+def norm(val):
+    cleaned = re.sub(r"\\s+", " ", val or "").strip().lower()
+    cleaned = cleaned.replace(" ", "_")
+    cleaned = re.sub(r"[^a-z0-9_]", "", cleaned)
+    cleaned = re.sub(r"_+", "_", cleaned)
+    return cleaned
+
+resp = service.spreadsheets().values().get(
+    spreadsheetId=spreadsheet_id,
+    range=f"{sheet_name}!1:1",
+).execute()
+headers = resp.get("values", [])
+row = headers[0] if headers else []
+normalized = {norm(h) for h in row}
+required = {"doc_id", "source", "extras_json"}
+missing = sorted(required - normalized)
+print("Sheet headers:", row)
+if missing:
+    raise SystemExit(f"Missing required headers after export: {missing}")
 PY
 fi
 

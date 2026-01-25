@@ -73,11 +73,21 @@ curl -sS -X POST "http://localhost:8000/api/v1/companies/default/destination/goo
   -d '{
     "spreadsheet_id": "<spreadsheet-id>",
     "sheet_name": "Sheet1",
-    "auto_export": true
+    "auto_export": true,
+    "aliases": { "merchant": "vendor_name", "tax": "vat_amount" },
+    "extras_column": "extras_json",
+    "include_extras": true,
+    "schema_mode": "add_missing",
+    "freeze_header": true
   }'
 ```
 
 If you get permission errors, confirm the sheet is shared with the service account email.
+
+### 4) Aliases + extras_json
+- `aliases` lets you map sheet headers (e.g., `merchant`) to extraction fields (e.g., `vendor_name`).
+- `extras_column` (default `extras_json`) stores any remaining extracted fields not mapped to headers.
+- `include_extras=false` disables extras payloads entirely.
 
 ## Local Dev (Apple Silicon)
 

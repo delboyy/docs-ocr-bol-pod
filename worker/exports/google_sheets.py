@@ -76,8 +76,30 @@ def _get_sheet_titles(service, spreadsheet_id: str) -> List[str]:
     return [s.get("properties", {}).get("title") for s in sheets if s.get("properties")]
 
 
+def _get_sheet_meta(service, spreadsheet_id: str) -> Dict[str, Dict[str, Any]]:
+    resp = service.spreadsheets().get(
+        spreadsheetId=spreadsheet_id,
+        fields="sheets(properties(sheetId,title,gridProperties(frozenRowCount)))",
+    ).execute()
+    sheets = resp.get("sheets", [])
+    meta: Dict[str, Dict[str, Any]] = {}
+    for sheet in sheets:
+        props = sheet.get("properties") or {}
+        title = props.get("title")
+        if not title:
+            continue
+        meta[title] = {
+            "sheetId": props.get("sheetId"),
+            "frozenRowCount": (props.get("gridProperties") or {}).get("frozenRowCount", 0),
+        }
+    return meta
+
+
 def _normalize_header(value: str) -> str:
     cleaned = re.sub(r"\s+", " ", value or "").strip().lower()
+    cleaned = cleaned.replace(" ", "_")
+    cleaned = re.sub(r"[^a-z0-9_]", "", cleaned)
+    cleaned = re.sub(r"_+", "_", cleaned)
     return cleaned
 
 
@@ -101,6 +123,140 @@ def _ensure_sheet(service, spreadsheet_id: str, sheet_name: str, create_if_missi
             "requests": [{"addSheet": {"properties": {"title": sheet_name}}}],
         },
     ).execute()
+
+
+def _resolve_canonical_headers(
+    config: Dict[str, Any],
+    columns: Any,
+    include_extras: bool,
+    extras_column: str,
+) -> List[str]:
+    headers = config.get("headers")
+    if isinstance(headers, list) and headers:
+        canonical = [str(h) for h in headers]
+    elif isinstance(columns, list):
+        canonical = [str(col) for col in columns]
+    elif isinstance(columns, dict):
+        canonical = list(columns.keys())
+    else:
+        canonical = list(BASE_FIELDS)
+
+    if include_extras and extras_column:
+        normalized = {_normalize_header(h) for h in canonical}
+        if _normalize_header(extras_column) not in normalized:
+            canonical.append(extras_column)
+    return canonical
+
+
+def ensure_sheet_schema(
+    service,
+    spreadsheet_id: str,
+    sheet_name: str,
+    config: Dict[str, Any],
+    columns: Any,
+) -> Tuple[List[str], int]:
+    schema_mode = (config.get("schema_mode") or "add_missing").lower()
+    include_extras = bool(config.get("include_extras", True))
+    extras_column = config.get("extras_column") or "extras_json"
+    freeze_header = bool(config.get("freeze_header", True))
+    create_header_if_missing = bool(config.get("create_header_if_missing", False))
+    aliases = config.get("aliases") or {}
+    rename_allowed = bool(config.get("rename_allowed", False))
+
+    canonical_headers = _resolve_canonical_headers(config, columns, include_extras, extras_column)
+
+    header_resp = service.spreadsheets().values().get(
+        spreadsheetId=spreadsheet_id,
+        range=f"{sheet_name}!1:1",
+    ).execute()
+    header_values = header_resp.get("values", [])
+    headers = header_values[0] if header_values else []
+
+    added_headers = 0
+    if not headers or not any(h for h in headers):
+        if not create_header_if_missing:
+            return headers, 0
+        headers = list(canonical_headers)
+        service.spreadsheets().values().update(
+            spreadsheetId=spreadsheet_id,
+            range=f"{sheet_name}!1:1",
+            valueInputOption="RAW",
+            body={"values": [headers]},
+        ).execute()
+        added_headers = len(headers)
+    else:
+        if schema_mode == "rename" and not rename_allowed:
+            schema_mode = "add_missing"
+
+        if schema_mode == "rename" and aliases:
+            alias_map = {_normalize_header(k): v for k, v in aliases.items() if v}
+            normalized_headers = [_normalize_header(str(h)) for h in headers]
+            new_headers = list(headers)
+            renamed = 0
+            for idx, header in enumerate(headers):
+                normalized = _normalize_header(str(header))
+                if normalized in alias_map:
+                    target = alias_map[normalized]
+                    target_norm = _normalize_header(target)
+                    if target_norm and target_norm not in normalized_headers:
+                        new_headers[idx] = target
+                        renamed += 1
+                        normalized_headers[idx] = target_norm
+            if renamed:
+                service.spreadsheets().values().update(
+                    spreadsheetId=spreadsheet_id,
+                    range=f"{sheet_name}!1:1",
+                    valueInputOption="RAW",
+                    body={"values": [new_headers]},
+                ).execute()
+                headers = new_headers
+
+        if schema_mode == "add_missing":
+            if config.get("headers"):
+                required = canonical_headers
+            else:
+                required = ["doc_id", "source"]
+                if include_extras and extras_column:
+                    required.append(extras_column)
+
+            normalized_headers = {_normalize_header(str(h)) for h in headers if h}
+            missing = [
+                header
+                for header in required
+                if _normalize_header(header) and _normalize_header(header) not in normalized_headers
+            ]
+            if missing:
+                headers = list(headers) + list(missing)
+                service.spreadsheets().values().update(
+                    spreadsheetId=spreadsheet_id,
+                    range=f"{sheet_name}!1:1",
+                    valueInputOption="RAW",
+                    body={"values": [headers]},
+                ).execute()
+                added_headers = len(missing)
+
+    if freeze_header:
+        meta = _get_sheet_meta(service, spreadsheet_id)
+        sheet_meta = meta.get(sheet_name)
+        if sheet_meta and sheet_meta.get("sheetId") is not None:
+            service.spreadsheets().batchUpdate(
+                spreadsheetId=spreadsheet_id,
+                body={
+                    "requests": [
+                        {
+                            "updateSheetProperties": {
+                                "properties": {
+                                    "sheetId": sheet_meta["sheetId"],
+                                    "gridProperties": {"frozenRowCount": 1},
+                                },
+                                "fields": "gridProperties.frozenRowCount",
+                            }
+                        }
+                    ]
+                },
+            ).execute()
+
+    return headers, added_headers
 
 
 def _extract_row(payload: dict, columns: Any) -> Tuple[List[str], List[Any]]:
@@ -129,6 +285,9 @@ def append_row(payload: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, Any
     create_header_if_missing = bool(config.get("create_header_if_missing", False))
     create_sheet_if_missing = bool(config.get("create_sheet_if_missing", False))
     columns = config.get("columns")
+    aliases = config.get("aliases") or {}
+    extras_column = config.get("extras_column") or "extras_json"
+    include_extras = bool(config.get("include_extras", True))
 
     if not spreadsheet_id:
         raise GoogleSheetsExportError("Destination config missing spreadsheet_id")
@@ -140,48 +299,91 @@ def append_row(payload: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, Any
     try:
         _ensure_sheet(service, spreadsheet_id, sheet_name, create_sheet_if_missing)
 
-        header_resp = service.spreadsheets().values().get(
-            spreadsheetId=spreadsheet_id,
-            range=f"{sheet_name}!1:1",
-        ).execute()
-        header_values = header_resp.get("values", [])
-        headers = header_values[0] if header_values else []
+        headers, added_headers = ensure_sheet_schema(service, spreadsheet_id, sheet_name, config, columns)
+        if (not headers or not any(h for h in headers)) and not create_header_if_missing:
+            raise GoogleSheetsExportError(
+                "Sheet has no header row. Enable create_header_if_missing or add headers."
+            )
+        schema_mode = (config.get("schema_mode") or "add_missing").lower()
+        logger.info(
+            "SHEETS_SCHEMA mode=%s added_headers=%s header_count=%s",
+            schema_mode,
+            added_headers,
+            len(headers),
+        )
 
-        if not headers or not any(h for h in headers):
-            if not create_header_if_missing:
-                raise GoogleSheetsExportError(
-                    "Sheet has no header row. Enable create_header_if_missing or add headers."
-                )
-            if isinstance(columns, list):
-                headers = [str(col) for col in columns]
-            elif isinstance(columns, dict):
-                headers = list(columns.keys())
-            else:
-                headers = list(BASE_FIELDS)
-            service.spreadsheets().values().update(
-                spreadsheetId=spreadsheet_id,
-                range=f"{sheet_name}!1:1",
-                valueInputOption="RAW",
-                body={"values": [headers]},
-            ).execute()
-
+        values: Dict[str, Any] = {}
+        if payload:
+            values.update(payload)
         if isinstance(columns, dict):
             mapped_payload = apply_mapping(payload, {"fields": columns})
-            values = {key: _serialize_value(mapped_payload.get(key)) for key in columns.keys()}
+            values.update(mapped_payload)
         elif isinstance(columns, list):
-            values = {str(key): _serialize_value(payload.get(key)) for key in columns}
+            for key in columns:
+                key_str = str(key)
+                values.setdefault(key_str, payload.get(key_str) if payload else None)
         else:
-            values = {key: _serialize_value(payload.get(key)) for key in BASE_FIELDS}
+            for key in BASE_FIELDS:
+                values.setdefault(key, payload.get(key) if payload else None)
 
-        normalized_values = {_normalize_header(k): v for k, v in values.items() if v is not None}
+        known_keys = set(BASE_FIELDS)
+        if isinstance(columns, list):
+            known_keys.update(str(key) for key in columns)
+        if isinstance(columns, dict):
+            known_keys.update(columns.keys())
+        if aliases:
+            known_keys.update(aliases.values())
+
+        normalized_known = {_normalize_header(k): k for k in known_keys if k}
+        normalized_values = {_normalize_header(k): _serialize_value(v) for k, v in values.items() if v is not None}
+        alias_map = {_normalize_header(k): v for k, v in aliases.items() if v}
+        extras_key = _normalize_header(extras_column)
 
         row_values: List[Any] = ["" for _ in headers]
         filled = 0
+        used_keys: set[str] = set()
         for idx, header in enumerate(headers):
             normalized = _normalize_header(str(header))
-            if normalized and normalized in normalized_values:
-                row_values[idx] = normalized_values[normalized]
-                filled += 1
+            if not normalized:
+                continue
+            field_key = None
+            if normalized in alias_map:
+                field_key = alias_map[normalized]
+            elif normalized in normalized_known:
+                field_key = normalized_known[normalized]
+            if field_key:
+                value = values.get(field_key)
+                if value is None:
+                    alt_key = normalized_known.get(_normalize_header(field_key))
+                    if alt_key:
+                        value = values.get(alt_key)
+                        field_key = alt_key
+                if value is not None:
+                    row_values[idx] = _serialize_value(value)
+                    filled += 1
+                    used_keys.add(field_key)
+                continue
+            if normalized == extras_key and include_extras:
+                # Filled later once we know unused keys.
+                continue
+
+        extras_payload = {
+            k: _serialize_value(v)
+            for k, v in values.items()
+            if k not in used_keys and v is not None and not str(k).startswith("_")
+        }
+        extras_keys = len(extras_payload)
+
+        if include_extras and extras_key and extras_key in [_normalize_header(str(h)) for h in headers]:
+            extras_json = (
+                json.dumps(extras_payload, separators=(",", ":"), ensure_ascii=True) if extras_payload else ""
+            )
+            for idx, header in enumerate(headers):
+                if _normalize_header(str(header)) == extras_key:
+                    row_values[idx] = extras_json
+                    if extras_json:
+                        filled += 1
+                    break
 
         append_resp = service.spreadsheets().values().append(
             spreadsheetId=spreadsheet_id,
@@ -213,4 +415,5 @@ def append_row(payload: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, Any
         "spreadsheet_id": spreadsheet_id,
         "mapped_headers": len(headers),
         "filled": filled,
+        "extras_keys": extras_keys,
     }
